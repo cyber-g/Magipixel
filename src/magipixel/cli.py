@@ -34,6 +34,21 @@ def efface(options):
     envoie(image.noire(), options, "L'écran est effacé !")
 
 
+def diaporama(options):
+    try:
+        duree = float(options.duree.replace(",", "."))
+    except ValueError:
+        duree = 0
+    if not 1 <= duree <= 3600:
+        raise ErreurMagipixel(
+            "La durée est un nombre de secondes, de 1 à 3600. Essaie : --duree 5")
+    images = [image.en_rgb565(image.ouvre(chemin))
+              for chemin in image.trouve_images(options.images)]
+    print("J'envoie tes images. L'écran s'éteint un moment, c'est normal.", flush=True)
+    liaison.envoie_diaporama(images, duree, options.port)
+    print("Ton diaporama est lancé ! Il marche aussi sans l'ordinateur.")
+
+
 def lit_options():
     communes = argparse.ArgumentParser(add_help=False)
     communes.add_argument("--port", help="port de la carte, par exemple COM3")
@@ -56,6 +71,12 @@ def lit_options():
     commande = commandes.add_parser("efface", parents=[communes],
                                     help="efface l'écran")
     commande.set_defaults(action=efface)
+    commande = commandes.add_parser("diaporama", parents=[communes],
+                                    help="affiche plusieurs images en boucle")
+    commande.add_argument("images", nargs="+", help="tes images, ou leur dossier")
+    commande.add_argument("--duree", default="5",
+                          help="secondes par image (5 par défaut)")
+    commande.set_defaults(action=diaporama)
     return analyseur.parse_args()
 
 
