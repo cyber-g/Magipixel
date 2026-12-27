@@ -9,6 +9,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from . import ErreurMagipixel
 
 TAILLE = (64, 64)
+EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+IMAGES_MAX = 100
 POLICE = Path(__file__).parent / "police" / "DejaVuSansCondensed-Bold.ttf"
 COULEURS = {"blanc": (255, 255, 255), "rouge": (255, 0, 0), "orange": (255, 100, 0),
             "jaune": (255, 220, 0), "vert": (0, 255, 0), "bleu": (0, 80, 255),
@@ -31,6 +33,25 @@ def ouvre(chemin):
     image = ImageOps.pad(image, TAILLE, Image.Resampling.LANCZOS, color=(0, 0, 0, 0))
     fond = Image.new("RGBA", TAILLE, "black")
     return Image.alpha_composite(fond, image).convert("RGB")
+
+
+def trouve_images(chemins):
+    """Remplace chaque dossier par ses images, dans l'ordre alphabétique."""
+    images = []
+    for chemin in map(Path, chemins):
+        if chemin.is_dir():
+            images += sorted((f for f in chemin.iterdir()
+                              if f.suffix.lower() in EXTENSIONS),
+                             key=lambda f: f.name.lower())
+        else:
+            images.append(chemin)
+    if not images:
+        raise ErreurMagipixel("Je ne trouve pas d'image dans ce dossier. "
+                              "Mets-y des images PNG ou JPG, puis réessaie.")
+    if len(images) > IMAGES_MAX:
+        raise ErreurMagipixel(f"Tu as choisi {len(images)} images. "
+                              f"Choisis-en {IMAGES_MAX} au maximum.")
+    return images
 
 
 def noire():
