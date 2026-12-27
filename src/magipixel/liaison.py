@@ -1,9 +1,17 @@
 """Dialogue avec la carte par son port UART (parfois marqué COM).
 
 Image : le PC envoie b"MPX1", taille (uint32), CRC32 (uint32), puis les pixels RGB565.
-Diaporama : le PC envoie b"MPXD". La carte répond ATTENDS, redémarre matrice éteinte et
-répond PRET. Le PC envoie b"MPX2", taille, CRC32, puis la durée d'une image en
-millisecondes (uint32) suivie des pixels de toutes les images.
+Animation (diaporama ou texte qui défile) : le PC envoie b"MPXA". La carte répond ATTENDS,
+redémarre matrice éteinte et répond PRET. Le PC envoie b"MPX3", taille, CRC32, puis :
+- durée d'une étape en millisecondes (uint32)
+- pas : nombre d'octets à avancer à chaque étape (uint16)
+- format (uint8) : 0 pour des pixels RGB565, 1 pour des pixels RGB565 avec lignes et
+  colonnes échangées, 2 pour 16 nuances d'une couleur (deux pixels par octet, le premier
+  dans les 4 bits de poids faible). Ajouter 128 pour une seule passe, suivie d'un écran noir
+- couleur des nuances : rouge, vert, bleu (3 uint8)
+- pixels. La carte montre une image à la fois (8192 octets, ou 2048 pour le format 2),
+  et revient au début à la fin, sauf pour une seule passe.
+Un pas d'une image change tout l'écran, un pas de 128 fait glisser d'une ligne.
 Les nombres sont petit-boutistes. La carte termine par une ligne :
 OK (affichée et gardée), TEMPORAIRE (affichée seulement), USB (écran éteint, car le
 port USB est relié à un PC) ou ERREUR (à renvoyer).
@@ -24,9 +32,12 @@ from . import ErreurMagipixel
 
 PORT_UART = (0x1A86, 0x55D3)
 VITESSE = 921600
-IMAGE, DEMANDE, DIAPORAMA = b"MPX1", b"MPXD", b"MPX2"
+IMAGE, DEMANDE, ANIMATION = b"MPX1", b"MPXA", b"MPX3"
+LIGNE, ECRAN, ECRAN_NUANCES = 128, 8192, 2048  # octets
+NORMAL, COUCHE, NUANCES = range(3)  # formats
+UNE_PASSE = 128  # s'ajoute au format
 DELAI = 5
-ENREGISTREMENT = 60  # secondes : délai maximal pour garder un diaporama
+ENREGISTREMENT = 120  # secondes : délai maximal pour garder une animation
 REDEMARRAGE = 6  # secondes : la carte se bloque parfois, puis redémarre seule
 REPONSES = (b"OK", b"TEMPORAIRE", b"USB")
 
@@ -56,10 +67,12 @@ def envoie(pixels, port=None):
     return dialogue(lambda liaison: demande(liaison, message), DELAI, port)
 
 
-def envoie_diaporama(images, duree, port=None):
-    """Envoie des images à afficher en boucle, `duree` secondes chacune."""
-    donnees = struct.pack("<I", int(duree * 1000)) + b"".join(images)
-    message = prepare(DIAPORAMA, donnees)
+def envoie_animation(pixels, duree, pas=ECRAN, format=NORMAL, couleur=(0, 0, 0),
+                     port=None):
+    """Envoie des pixels à montrer en boucle, en avançant de `pas` octets
+    toutes les `duree` secondes."""
+    reglages = struct.pack("<IHB3B", int(duree * 1000), pas, format, *couleur)
+    message = prepare(ANIMATION, reglages + pixels)
 
     def echange(liaison):
         liaison.timeout = DELAI
