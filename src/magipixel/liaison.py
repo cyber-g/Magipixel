@@ -7,6 +7,11 @@ millisecondes (uint32) suivie des pixels de toutes les images.
 Les nombres sont petit-boutistes. La carte termine par une ligne :
 OK (affichée et gardée), TEMPORAIRE (affichée seulement), USB (écran éteint, car le
 port USB est relié à un PC) ou ERREUR (à renvoyer).
+
+Sources :
+- pyserial : https://pyserial.readthedocs.io/en/latest/pyserial_api.html
+- Recherche des ports : https://pyserial.readthedocs.io/en/latest/tools.html
+- struct et formats binaires : https://docs.python.org/fr/3/library/struct.html
 """
 import struct
 import time
