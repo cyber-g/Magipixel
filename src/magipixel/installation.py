@@ -1,4 +1,18 @@
-"""Installation de CircuitPython et du programme de la carte, par le port UART."""
+"""Installation de CircuitPython et du programme de la carte, par le port UART.
+
+CircuitPython est téléchargé sans changement depuis circuitpython.org. Seul son
+amorçage est modifié, et seulement pour la puce flash XMC 20 7018 : voir
+corrige_amorcage().
+
+Sources :
+- Firmware : https://circuitpython.org/board/yd_esp32_s3_n16r8/
+- esptool : https://docs.espressif.com/projects/esptool/en/latest/esp32s3/
+- Format de l'amorçage (segments, somme de contrôle, SHA-256) :
+  https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/firmware-image-format.html
+- Table des partitions :
+  https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/partition-tables.html
+- Format FAT16 : http://elm-chan.org/docs/fat_e.html
+"""
 import hashlib
 import os
 import re
@@ -17,8 +31,12 @@ VERSION_ESSAYEE = "11.0.1"
 DERNIERE = "https://github.com/adafruit/circuitpython/releases/latest"
 FIRMWARE = ("https://downloads.circuitpython.org/bin/yd_esp32_s3_n16r8/fr/"
             "adafruit-circuitpython-yd_esp32_s3_n16r8-fr-{}.bin")
-# Fonction de l'amorçage qui refuse la puce flash XMC 20 7018 : le saut « beqz »,
-# après le groupe 1, mène au refus. Remplacé par « nop », la puce est acceptée.
+# Début de bootloader_flash_xmc_startup(), compilé pour l'ESP32-S3 (Xtensa) :
+#   36 41 00   entry            début de la fonction
+#   (12 octets)                 appel de is_xmc_chip_strict(), réponse dans a10
+#   16 3a 00   beqz a10, ...    puce inconnue : saute au contrôle qui échoue
+#   0c 02      movi.n a2, 0     réponse ESP_OK
+#   1d f0      retw.n           fin de la fonction
 REFUS = re.compile(rb"(\x36\x41\x00.{12})\x16\x3a\x00(?=\x0c\x02\x1d\xf0)", re.DOTALL)
 NOP = b"\xf0\x20\x00"
 TABLE = 0x8000  # adresse de la table des partitions, juste après l'amorçage
@@ -73,7 +91,18 @@ def telecharge(version=None):
 
 
 def corrige_amorcage(firmware):
-    """Fait accepter la puce flash XMC 20 7018 par l'amorçage."""
+    """Fait accepter la puce flash XMC 20 7018 par l'amorçage.
+
+    Code d'origine : bootloader_flash_xmc_startup(), dans ESP-IDF (licence Apache 2.0),
+    version utilisée par CircuitPython 11.0.1 :
+    https://github.com/adafruit/esp-idf/blob/cb7331710226bb08461b1bde337f87610e5c53a9/components/bootloader_support/bootloader_flash/src/bootloader_flash.c#L942
+    Cette puce manque dans la liste de is_xmc_chip_strict() : la fonction renvoie
+    ESP_FAIL et la carte redémarre en boucle.
+
+    Modifications :
+    1. Le saut « beqz » devient « nop » : la fonction renvoie toujours ESP_OK.
+    2. La somme de contrôle et l'empreinte SHA-256 de l'amorçage sont recalculées.
+    """
     amorcage, remplacements = REFUS.subn(rb"\g<1>" + NOP, firmware[:TABLE])
     if remplacements != 1:
         raise ErreurMagipixel(
