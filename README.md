@@ -6,7 +6,10 @@ Affiche des images et des textes sur une matrice LED 64×64 HUB75, pilotée par 
 |---|---|
 | `magipixel montre chat.png` | Affiche une image |
 | `magipixel ecris "Bonjour" --couleur rouge` | Affiche un texte |
+| `magipixel diaporama chat.png chien.png --duree 5` | Affiche des images en boucle, même sans PC |
 | `magipixel efface` | Efface l'écran |
+
+`diaporama` accepte aussi un dossier, et 100 images au maximum. Les autres commandes arrêtent le diaporama.
 
 ## Organisation du projet
 
