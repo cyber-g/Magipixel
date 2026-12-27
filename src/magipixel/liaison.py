@@ -1,7 +1,10 @@
 """Dialogue avec la carte par son port UART (parfois marqué COM).
 
-Le PC envoie : b"MPX1", taille (uint32), CRC32 (uint32), puis les pixels RGB565.
-Les nombres sont petit-boutistes. La carte répond par une ligne :
+Image : le PC envoie b"MPX1", taille (uint32), CRC32 (uint32), puis les pixels RGB565.
+Diaporama : le PC envoie b"MPXD". La carte répond ATTENDS, redémarre matrice éteinte et
+répond PRET. Le PC envoie b"MPX2", taille, CRC32, puis la durée d'une image en
+millisecondes (uint32) suivie des pixels de toutes les images.
+Les nombres sont petit-boutistes. La carte termine par une ligne :
 OK (affichée et gardée), TEMPORAIRE (affichée seulement), USB (écran éteint, car le
 port USB est relié à un PC) ou ERREUR (à renvoyer).
 """
@@ -16,8 +19,9 @@ from . import ErreurMagipixel
 
 PORT_UART = (0x1A86, 0x55D3)
 VITESSE = 921600
-MARQUE = b"MPX1"
+IMAGE, DEMANDE, DIAPORAMA = b"MPX1", b"MPXD", b"MPX2"
 DELAI = 5
+ENREGISTREMENT = 60  # secondes : délai maximal pour garder un diaporama
 REDEMARRAGE = 6  # secondes : la carte se bloque parfois, puis redémarre seule
 REPONSES = (b"OK", b"TEMPORAIRE", b"USB")
 
@@ -30,16 +34,51 @@ def trouve_port():
         "Je ne trouve pas la carte. Branche le câble sur sa prise marquée UART ou COM.")
 
 
+def prepare(marque, donnees):
+    return marque + struct.pack("<II", len(donnees), zlib.crc32(donnees)) + donnees
+
+
+def demande(liaison, message):
+    """Envoie un message et renvoie la réponse de la carte."""
+    liaison.reset_input_buffer()
+    liaison.write(message)
+    return liaison.readline().strip()
+
+
 def envoie(pixels, port=None):
-    """Envoie les pixels. Renvoie True si la carte a gardé l'image en mémoire."""
+    """Envoie une image. Renvoie True si la carte l'a gardée en mémoire."""
+    message = prepare(IMAGE, pixels)
+    return dialogue(lambda liaison: demande(liaison, message), DELAI, port)
+
+
+def envoie_diaporama(images, duree, port=None):
+    """Envoie des images à afficher en boucle, `duree` secondes chacune."""
+    donnees = struct.pack("<I", int(duree * 1000)) + b"".join(images)
+    message = prepare(DIAPORAMA, donnees)
+
+    def echange(liaison):
+        liaison.timeout = DELAI
+        reponse = demande(liaison, DEMANDE)
+        if reponse != b"ATTENDS":
+            return reponse
+        for _ in range(5):  # les messages de démarrage de la puce précèdent PRET
+            reponse = liaison.readline().strip()
+            if reponse.endswith(b"PRET"):
+                liaison.timeout = ENREGISTREMENT
+                return demande(liaison, message)
+        return reponse
+
+    return dialogue(echange, DELAI + len(message) / 50000, port)
+
+
+def dialogue(echange, delai_envoi, port):
+    """Mène un échange avec la carte, et le recommence une fois s'il échoue."""
     port = port or trouve_port()
-    message = MARQUE + struct.pack("<II", len(pixels), zlib.crc32(pixels)) + pixels
     try:
-        with serial.Serial(port, VITESSE, timeout=DELAI, write_timeout=DELAI) as liaison:
+        with serial.Serial(port, VITESSE, timeout=DELAI,
+                           write_timeout=delai_envoi) as liaison:
             for attente in (REDEMARRAGE, 0):  # deux essais
-                liaison.reset_input_buffer()
-                liaison.write(message)
-                reponse = liaison.readline().strip()
+                reponse = echange(liaison)
                 if reponse in REPONSES:
                     break
                 time.sleep(attente)
