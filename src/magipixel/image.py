@@ -1,4 +1,11 @@
-"""Préparation des images et des textes pour la matrice."""
+"""Préparation des images et des textes pour la matrice.
+
+Sources :
+- Cadrage des images : https://pillow.readthedocs.io/en/stable/reference/ImageOps.html
+- Dessin du texte : https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html
+- Polices : https://pillow.readthedocs.io/en/stable/reference/ImageFont.html
+- Police DejaVu, fournie sans changement : https://dejavu-fonts.github.io/
+"""
 import re
 import struct
 import unicodedata
