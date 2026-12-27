@@ -7,6 +7,8 @@ import sys
 import time
 import traceback
 
+from PIL import Image
+
 from . import ErreurMagipixel, image, installation, liaison
 
 
@@ -30,8 +32,45 @@ def montre(options):
 
 
 def ecris(options):
-    contenu = image.ecrit(" ".join(options.texte), options.couleur)
+    texte = " ".join(options.texte)
+    if options.long or options.defile or options.hauteur or options.unepasse:
+        return defile(texte, options)
+    contenu, lisible = image.ecrit(texte, options.couleur or "blanc")
     envoie(contenu, options, "Ton texte est affiché !")
+    if not lisible:
+        print(f"Tes lettres sont toutes petites. {image.CONSEIL}")
+
+
+def defile(texte, options):
+    effet = (options.defile or "H").upper()
+    if effet not in ("H", "V", "SW"):
+        raise ErreurMagipixel("Je ne connais pas cet effet. Choisis : H, V ou SW.")
+    try:
+        hauteur = float((options.hauteur or ("0.4" if effet == "SW" else "0.2")).replace(",", "."))
+    except ValueError:
+        hauteur = 0
+    if not 0.1 <= hauteur <= 1:
+        raise ErreurMagipixel(
+            "La hauteur va de 0.1 (petit) à 1 (tout l'écran). Essaie : --hauteur 0.3")
+    couleur = options.couleur or ("doré" if effet == "SW" else "blanc")
+    if effet == "H":  # lignes et colonnes échangées : la carte avance de 2 colonnes
+        bande = image.defile_horizontal(texte, couleur, hauteur)
+        pixels = image.en_rgb565(bande.transpose(Image.Transpose.TRANSPOSE))
+        reglages = {"duree": 0.03, "pas": 2 * liaison.LIGNE, "format": liaison.COUCHE}
+    elif effet == "V":
+        pixels = image.en_rgb565(image.defile_vertical(texte, couleur, hauteur))
+        reglages = {"duree": 0.08, "pas": liaison.LIGNE, "format": liaison.NORMAL}
+    else:
+        nuances = {"format": liaison.NUANCES, "couleur": image.trouve_couleur(couleur)}
+        pixels = b"".join(map(image.en_nuances, image.defile_espace(texte, hauteur, options.unepasse)))
+        reglages = {"duree": 0.02, "pas": liaison.ECRAN_NUANCES, **nuances}
+        print("Cet effet est long à envoyer : attends une ou deux minutes.")
+    if options.unepasse:
+        reglages["format"] += liaison.UNE_PASSE
+    print("J'envoie ton texte. L'écran s'éteint un moment, c'est normal.", flush=True)
+    liaison.envoie_animation(pixels, port=options.port, **reglages)
+    print("Ton texte passe une fois, puis l'écran reste noir." if options.unepasse else
+          "Ton texte défile ! Il marche aussi sans l'ordinateur.")
 
 
 def efface(options):
@@ -49,7 +88,7 @@ def diaporama(options):
     images = [image.en_rgb565(image.ouvre(chemin))
               for chemin in image.trouve_images(options.images)]
     print("J'envoie tes images. L'écran s'éteint un moment, c'est normal.", flush=True)
-    liaison.envoie_diaporama(images, duree, options.port)
+    liaison.envoie_animation(b"".join(images), duree, port=options.port)
     print("Ton diaporama est lancé ! Il marche aussi sans l'ordinateur.")
 
 
@@ -67,7 +106,7 @@ def installe(options):
           "débranche rien.", flush=True)
     installation.installe(port, firmware, puce_xmc)
     time.sleep(8)  # la carte démarre
-    liaison.envoie(image.en_rgb565(image.ecrit("Bonjour !", "vert")), port)
+    liaison.envoie(image.en_rgb565(image.ecrit("Bonjour !", "vert")[0]), port)
     print("Ta carte est prête ! Elle te dit bonjour sur l'écran.")
 
 
@@ -87,8 +126,16 @@ def lit_options():
     commande = commandes.add_parser("ecris", parents=[communes],
                                     help="affiche un texte")
     commande.add_argument("texte", nargs="+", help='ton texte, par exemple "Bonjour"')
-    commande.add_argument("--couleur", default="blanc",
-                          help=", ".join(image.COULEURS))
+    commande.add_argument("--couleur", help=", ".join(image.COULEURS))
+    commande.add_argument("--long", action="store_true",
+                          help="fait défiler un long texte")
+    commande.add_argument("--defile", "--défile", metavar="EFFET",
+                          help="H : vers la gauche, V : vers le haut, "
+                          "SW : vers l'espace")
+    commande.add_argument("--unepasse", action="store_true",
+                          help="fait passer le texte une seule fois, puis éteint l'écran")
+    commande.add_argument("--hauteur", help="hauteur des lettres qui défilent, "
+                          "de 0.1 à 1 (0.2 par défaut, 0.4 pour SW)")
     commande.set_defaults(action=ecris)
     commande = commandes.add_parser("efface", parents=[communes],
                                     help="efface l'écran")
