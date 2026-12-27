@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magipixel"
+version = "0.1.0"
+description = "Affiche des images et des textes sur une matrice LED 64×64"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = ["pyserial>=3.5", "Pillow>=9.1"]
+
+[project.scripts]
+magipixel = "magipixel.cli:main"
+
+[tool.setuptools.package-data]
+magipixel = ["carte/*.py", "police/*"]
