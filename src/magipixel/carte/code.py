@@ -6,8 +6,8 @@ Le protocole est décrit dans liaison.py, côté PC.
 La puce se bloque si sa mémoire flash travaille pendant que la matrice est pilotée.
 La matrice est donc en pause pendant l'enregistrement d'une image, et tant que le
 port USB est relié à un PC, qui peut lire ou écrire sur CIRCUITPY à tout moment.
-Un diaporama est enregistré après un redémarrage, avant l'allumage de la matrice, puis
-joué depuis la mémoire vive.
+Une animation (diaporama ou texte qui défile) est enregistrée après un redémarrage, avant
+l'allumage de la matrice, puis jouée depuis la mémoire vive.
 
 Sources :
 - Brochage de l'adaptateur : https://seengreat.com/wiki/186
@@ -23,6 +23,8 @@ Sources :
 """
 import array
 import binascii
+import io
+import os
 import struct
 import time
 
@@ -39,9 +41,13 @@ import supervisor
 
 WIDTH = HEIGHT = 64
 TAILLE = WIDTH * HEIGHT * 2
-IMAGE, DEMANDE, DIAPORAMA = b"MPX1", b"MPXD", b"MPX2"
+IMAGE, DEMANDE, ANIMATION = b"MPX1", b"MPXA", b"MPX3"
 FICHIER = "/diaporama.bin"
-IMAGES_MAX = 100
+NORMAL, COUCHE, NUANCES = range(3)  # formats
+UNE_PASSE = 128  # s'ajoute au format
+REGLAGES = "<IHB3B"  # durée d'une étape (ms), pas (octets), format, couleur
+DEBUT = 10  # taille des réglages
+IMAGES_MAX = 300
 RGB = (board.GPIO18, board.GPIO8, board.GPIO17,   # R1 G1 B1
        board.GPIO16, board.GPIO1, board.GPIO15)   # R2 G2 B2
 ADDR = (board.GPIO7, board.GPIO48, board.GPIO6, board.GPIO47, board.GPIO2)  # A B C D E
@@ -72,8 +78,18 @@ def init_fm6126a():
         pin.deinit()
 
 
-def affiche(pixels):
-    bitmaptools.arrayblit(bitmap, array.array("H", pixels))
+def affiche(pixels, format=NORMAL):
+    grille.transpose_xy = format == COUCHE
+    if format == NUANCES:
+        grille.pixel_shader = nuances
+        bitmaptools.readinto(bitmap, io.BytesIO(bytes(pixels)), 4)
+    else:
+        grille.pixel_shader = couleurs
+        bitmaptools.arrayblit(bitmap, array.array("H", bytes(pixels)))
+
+
+def taille_image(format):
+    return TAILLE // 4 if format == NUANCES else TAILLE
 
 
 def regle_ecran():
@@ -112,7 +128,7 @@ def attend_marque(marques, delai=None):
     """Attend une des marques. Renvoie None si `delai` secondes sont passées."""
     debut = time.monotonic()
     fenetre = b""
-    liaison.timeout = 0.05  # le diaporama change d'image à l'heure
+    liaison.timeout = 0.005  # l'animation avance à l'heure
     while fenetre not in marques:
         fenetre = (fenetre + (liaison.read(1) or b""))[-4:]
         if delai is None:
@@ -138,15 +154,15 @@ def recoit(taille_max):
     return donnees
 
 
-def recoit_diaporama():
-    """Reçoit et enregistre un diaporama, avant l'allumage de la matrice."""
+def recoit_animation():
+    """Reçoit et enregistre une animation, avant l'allumage de la matrice."""
     with digitalio.DigitalInOut(OE) as oe:
         oe.switch_to_output(True)  # LED éteintes
         liaison.write(b"\nPRET\n")
-        if attend_marque((DIAPORAMA,), 5) is None:
+        if attend_marque((ANIMATION,), 5) is None:
             return
-        donnees = recoit(4 + IMAGES_MAX * TAILLE)
-        if not donnees or len(donnees) <= 4 or (len(donnees) - 4) % TAILLE:
+        donnees = recoit(DEBUT + IMAGES_MAX * TAILLE)
+        if not donnees or len(donnees) < DEBUT + TAILLE // 4:
             liaison.write(b"ERREUR\n")
             return
         try:
@@ -156,7 +172,7 @@ def recoit_diaporama():
                     fichier.write(donnees)
             finally:
                 storage.remount("/", True)
-            repere = DIAPORAMA + struct.pack("<I", binascii.crc32(donnees))
+            repere = ANIMATION + struct.pack("<I", binascii.crc32(donnees))
             microcontroller.nvm[:TAILLE] = repere + bytes(TAILLE - len(repere))
             liaison.write(b"OK\n")
         except (OSError, RuntimeError, MemoryError):
@@ -164,34 +180,44 @@ def recoit_diaporama():
 
 
 def charge():
-    """Renvoie la durée d'une image en millisecondes et les pixels gardés."""
+    """Renvoie la durée d'une étape, le pas, le format, la couleur et les pixels."""
     pixels = microcontroller.nvm[:TAILLE]
-    if pixels[:4] != DIAPORAMA:
-        return 0, pixels
+    if pixels[:4] != ANIMATION:
+        return 0, 0, NORMAL, (0, 0, 0), pixels
     try:
+        donnees = bytearray(os.stat(FICHIER)[6])
         with open(FICHIER, "rb") as fichier:
-            donnees = fichier.read()
+            fichier.readinto(donnees)
         if binascii.crc32(donnees) == struct.unpack("<I", pixels[4:8])[0]:
-            return struct.unpack("<I", donnees[:4])[0], donnees[4:]
+            duree, pas, format, *couleur = struct.unpack(REGLAGES, donnees[:DEBUT])
+            return duree, pas, format, couleur, memoryview(donnees)[DEBUT:]
     except (OSError, MemoryError):
         pass
-    return 0, bytes(TAILLE)
+    return 0, 0, NORMAL, (0, 0, 0), bytes(TAILLE)
 
 
 def fait_defiler():
-    """Affiche l'image suivante du diaporama quand son tour arrive."""
-    global position, suivante
+    """Fait avancer l'animation quand son tour arrive."""
+    global position, suivante, duree
     if duree and time.monotonic_ns() >= suivante:
-        position = (position + TAILLE) % len(images)
-        affiche(images[position:position + TAILLE])
+        position += pas
+        if position + taille > len(images):
+            position = 0
+            if une_passe:
+                duree = 0  # arrête l'animation
+                affiche(bytes(TAILLE))
+                return
+        affiche(images[position:position + taille], format)
         suivante = time.monotonic_ns() + duree * 1000000
 
 
 liaison = busio.UART(microcontroller.pin.GPIO43, microcontroller.pin.GPIO44,
                      baudrate=921600, receiver_buffer_size=16384)
 if microcontroller.cpu.reset_reason == microcontroller.ResetReason.SOFTWARE:
-    recoit_diaporama()  # redémarrage demandé par DEMANDE
-duree, images = charge()
+    recoit_animation()  # redémarrage demandé par DEMANDE
+duree, pas, format, couleur, images = charge()
+une_passe, format = format & UNE_PASSE, format & ~UNE_PASSE
+taille = taille_image(format)
 position = 0
 
 displayio.release_displays()
@@ -204,9 +230,13 @@ display = framebufferio.FramebufferDisplay(matrix)
 
 bitmap = displayio.Bitmap(WIDTH, HEIGHT, 65536)
 couleurs = displayio.ColorConverter(input_colorspace=displayio.Colorspace.RGB565)
+nuances = displayio.Palette(16)  # du noir à la couleur choisie
+for i in range(16):
+    nuances[i] = tuple(c * i // 15 for c in couleur)
 scene = displayio.Group()
-scene.append(displayio.TileGrid(bitmap, pixel_shader=couleurs))
-affiche(images[:TAILLE])
+grille = displayio.TileGrid(bitmap, pixel_shader=couleurs)
+scene.append(grille)
+affiche(images[:taille], format)
 display.root_group = scene
 
 debut = time.monotonic()
@@ -229,7 +259,7 @@ while True:
         liaison.reset_input_buffer()
         liaison.write(b"ERREUR\n")
         continue
-    duree = 0  # arrête le diaporama
+    duree = 0  # arrête l'animation
     affiche(pixels)
     gardee = garde(pixels)
     if supervisor.runtime.usb_connected:
