@@ -79,14 +79,21 @@ Elle installe la dernière version stable de CircuitPython. Pour en choisir une 
 |---|---|
 | `magipixel montre chat.png` | Affiche une image |
 | `magipixel ecris "Bonjour" --couleur rouge` | Affiche un texte |
+| `magipixel ecris "Un long texte..." --long --defile H` | Fait défiler le texte vers la gauche |
+| `magipixel ecris "Un long texte..." --long --defile V` | Fait monter le texte, comme à la fin d'un film |
+| `magipixel ecris "Un long texte..." --long --defile SW` | Fait partir le texte doré dans l'espace |
 | `magipixel diaporama chat.png chien.png --duree 5` | Affiche des images en boucle, même sans l'ordinateur |
 | `magipixel diaporama mes-photos` | Pareil, avec toutes les images d'un dossier (100 au maximum) |
 | `magipixel efface` | Efface l'écran |
 | `magipixel installe` | Prépare une carte neuve |
 
-Les couleurs : blanc, rouge, orange, jaune, vert, bleu, violet, rose.
+Les couleurs : blanc, rouge, orange, jaune, vert, bleu, violet, rose, doré.
 
-La carte se souvient de la dernière image ou du dernier diaporama. `montre`, `ecris` et `efface` arrêtent le diaporama.
+Pour que le texte passe une seule fois, ajoute `--unepasse` : l'écran reste noir ensuite. Le texte repasse une fois quand tu rallumes la carte.
+
+Pour changer la taille des lettres qui défilent, ajoute `--hauteur 0.3` : les majuscules prennent 0.3 fois la hauteur de l'écran (0.2 par défaut, 0.4 pour `SW`).
+
+La carte se souvient de la dernière image, du dernier diaporama ou du dernier texte qui défile. La commande suivante le remplace.
 
 **Astuce :** tape `magipixel montre `, puis fais glisser ton image dans la fenêtre. Son nom s'écrit tout seul.
 
@@ -99,6 +106,7 @@ La carte se souvient de la dernière image ou du dernier diaporama. `montre`, `e
 | « Je n'arrive pas à parler à la carte » | Ferme les autres programmes qui l'utilisent ; sur Linux, vérifie le groupe `dialout` |
 | L'écran reste noir | Bloc 5 V, fils du panneau, nappe sur l'entrée du panneau |
 | La commande met environ 12 secondes | La carte a redémarré et l'image a été renvoyée : c'est prévu |
+| `montre` marche, mais ni `diaporama` ni `--long` | Le programme de la carte est ancien : relance `magipixel installe` |
 | `installe` ne démarre pas | Maintiens **BOOT**, appuie une fois sur **RST**, relâche **BOOT**, puis relance |
 | `magipixel` est inconnu | Windows : réinstalle Python en cochant **Add python.exe to PATH**. Linux et macOS : retape la ligne `source …` |
 
@@ -154,7 +162,17 @@ Une photo de 12 millions de pixels se résume ainsi à 4096 pixels au maximum. L
 
 Les dégradés peuvent montrer des paliers, car l'écran affiche 16 niveaux par couleur. Aucune correction de luminosité ou de contraste n'est appliquée.
 
-**Les textes.** `ecrit()` essaie les tailles de police de 60 à 9 et garde la première qui tient dans l'écran, en passant à la ligne entre les mots. Le texte est dessiné directement en 64×64, sans lissage, pour des lettres bien nettes.
+**Les textes.** `ecrit()` essaie les tailles de police de 60 à 4 et garde la première qui tient dans l'écran, en passant à la ligne entre les mots. Le texte est dessiné directement en 64×64, sans lissage, pour des lettres bien nettes. Si la lettre « x » fait moins de 5 pixels de haut, le texte est affiché et la commande conseille `--long`.
+
+**Les textes qui défilent.** Les majuscules mesurent 13 pixels par défaut (0.2 × 64), et 26 pixels pour `SW`. Avec `V`, les lettres rétrécissent jusqu'à ce que le mot le plus long tienne dans la largeur.
+
+| Effet | Ce que l'ordinateur prépare | Ce que fait la carte |
+|---|---|---|
+| `H` | Une longue bande de 64 pixels de haut | Avance de 2 colonnes toutes les 30 ms |
+| `V` | Une longue bande de 64 pixels de large | Avance d'une ligne toutes les 80 ms |
+| `SW` | Jusqu'à 1200 images complètes | Change d'image toutes les 20 ms, soit 2 pixels plus loin |
+
+Pour `SW`, le texte est écrit avec environ un mot par ligne, pour garder de grandes lettres. Un mot court est élargi et un mot trop large est resserré : les bords du texte montrent ainsi la perspective. Le texte est posé sur un sol vu en perspective : son point de fuite est 20 pixels au-dessus de l'écran, et il s'assombrit en s'éloignant. Il tourne en boucle, avec une ligne vide entre deux passages. Avec `--unepasse`, il entre par le bas sur un écran noir et part jusqu'à disparaître. Chaque image est calculée en 256×256, puis réduite en 64×64 pour lisser les lettres. Les images sont envoyées en 16 nuances d'une seule couleur, soit 2048 octets chacune : c'est la précision de l'écran, pour 4 fois moins d'octets. Le calcul est dans `defile_espace()`.
 
 **Le diaporama.** Chaque image suit le même traitement. Les images d'un dossier sont prises dans l'ordre alphabétique, 100 au maximum.
 
@@ -202,7 +220,7 @@ Le code est dans `corrige_amorcage()`, fichier `installation.py`.
 
 La puce se bloque puis redémarre (`RTCWDT_RTC_RST`) quand sa mémoire flash est écrite pendant que la matrice est pilotée. `code.py` met donc la matrice en pause pendant l'enregistrement d'une image, et tant que la prise USB est reliée à un ordinateur.
 
-Environ 2 % des envois ont encore bloqué la carte pendant les essais, sans doute à cause du minuteur de la bibliothèque Protomatter. `liaison.py` attend alors le redémarrage et renvoie l'image. Un diaporama est enregistré après un redémarrage, avant l'allumage de la matrice.
+Environ 2 % des envois ont encore bloqué la carte pendant les essais, sans doute à cause du minuteur de la bibliothèque Protomatter. `liaison.py` attend alors le redémarrage et renvoie l'image. Un diaporama ou un texte qui défile est enregistré après un redémarrage, avant l'allumage de la matrice.
 
 ### Le dialogue avec la carte
 
