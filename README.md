@@ -124,6 +124,40 @@ src/magipixel/        programme de l'ordinateur
 - **`carte/`** sépare les deux machines : `code.py` tourne sur l'ESP32, avec des modules propres à CircuitPython. CircuitPython impose ce nom de fichier.
 - **`src/magipixel/`** regroupe les modules sous un même nom et évite les conflits avec d'autres modules Python, comme `code`.
 
+### Le traitement des images
+
+L'ordinateur prépare toute l'image et la carte affiche les pixels reçus. Le fichier d'origine reste intact. La fonction `ouvre()`, dans `image.py`, enchaîne ces étapes avec la bibliothèque Pillow :
+
+1. **Lecture.** Les formats PNG, JPG, GIF, BMP et WebP conviennent. Pour un GIF animé, seule la première image est affichée.
+2. **Orientation.** Une photo de téléphone contient souvent une indication de rotation (EXIF). Elle est appliquée, pour que la photo soit à l'endroit.
+3. **Résolution.** L'image est réduite, ou agrandie si elle est petite, jusqu'à toucher les bords du carré de 64×64. Ses proportions sont gardées et rien n'est coupé. Le filtre de Lanczos calcule chaque nouveau pixel à partir de plusieurs pixels voisins, ce qui garde des contours assez nets.
+4. **Cadrage.** L'image est centrée et la place restante est remplie en noir, donc éteinte.
+5. **Transparence.** Les zones transparentes sont posées sur un fond noir.
+
+| Image d'origine | Taille affichée | Bandes noires |
+|---|---|---|
+| 4000×3000 (photo horizontale) | 64×48 | 8 pixels en haut et en bas |
+| 1080×1920 (photo verticale) | 36×64 | 14 pixels à gauche et à droite |
+| 32×32 (petit dessin) | 64×64 | aucune |
+
+Une photo de 12 millions de pixels se résume ainsi à 4096 pixels au maximum. Les images simples, avec de grandes formes et des couleurs vives, donnent le meilleur résultat.
+
+**Les couleurs.** Elles sont simplifiées deux fois :
+
+| Étape | Rouge | Vert | Bleu | Couleurs possibles |
+|---|---|---|---|---|
+| Image préparée (RGB, 24 bits) | 8 bits | 8 bits | 8 bits | environ 16,8 millions |
+| Envoi à la carte (RGB565, 16 bits) | 5 bits | 6 bits | 5 bits | 65 536 |
+| Affichage (`bit_depth=4` dans `code.py`) | 4 bits | 4 bits | 4 bits | 4096 |
+
+`en_rgb565()` garde les bits les plus importants de chaque couleur et les range dans 2 octets, l'octet de poids faible en premier. Une image occupe donc 64 × 64 × 2 = 8192 octets. Exemple : l'orange `(255, 100, 0)` devient `0xFB20`, envoyé `20 FB`.
+
+Les dégradés peuvent montrer des paliers, car l'écran affiche 16 niveaux par couleur. Aucune correction de luminosité ou de contraste n'est appliquée.
+
+**Les textes.** `ecrit()` essaie les tailles de police de 60 à 9 et garde la première qui tient dans l'écran, en passant à la ligne entre les mots. Le texte est dessiné directement en 64×64, sans lissage, pour des lettres bien nettes.
+
+**Le diaporama.** Chaque image suit le même traitement. Les images d'un dossier sont prises dans l'ordre alphabétique, 100 au maximum.
+
 ### Ce qui est écrit sur la carte
 
 | Élément | Origine | Modifié ? |
