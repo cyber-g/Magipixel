@@ -1,4 +1,7 @@
-"""Commandes de magipixel."""
+"""Commandes de magipixel.
+
+Source : https://docs.python.org/fr/3/library/argparse.html
+"""
 import argparse
 import sys
 import time
