@@ -8,6 +8,18 @@ La matrice est donc en pause pendant l'enregistrement d'une image, et tant que l
 port USB est relié à un PC, qui peut lire ou écrire sur CIRCUITPY à tout moment.
 Un diaporama est enregistré après un redémarrage, avant l'allumage de la matrice, puis
 joué depuis la mémoire vive.
+
+Sources :
+- Brochage de l'adaptateur : https://seengreat.com/wiki/186
+- Matrice et affichage : https://docs.circuitpython.org/en/latest/shared-bindings/rgbmatrix/
+  https://docs.circuitpython.org/en/latest/shared-bindings/framebufferio/
+  https://docs.circuitpython.org/en/latest/shared-bindings/displayio/
+  https://docs.circuitpython.org/en/latest/shared-bindings/bitmaptools/
+- Port UART : https://docs.circuitpython.org/en/latest/shared-bindings/busio/
+- Mémoire nvm et redémarrage : https://docs.circuitpython.org/en/latest/shared-bindings/microcontroller/
+- Écriture de fichiers : https://docs.circuitpython.org/en/latest/shared-bindings/storage/
+- État du port USB : https://docs.circuitpython.org/en/latest/shared-bindings/supervisor/
+- Pilote de la matrice : https://github.com/adafruit/Adafruit_Protomatter
 """
 import array
 import binascii
@@ -37,7 +49,12 @@ CLK, LAT, OE = board.GPIO5, board.GPIO21, board.GPIO4
 
 
 def init_fm6126a():
-    """Active les pilotes FM6126A du panneau."""
+    """Active les pilotes FM6126A du panneau.
+
+    Registres 12 (luminosité) et 13 (allumage). Leurs valeurs sont aussi dans
+    _PM_resetFM6126A() de Protomatter (src/core.c) et dans InitFM6126() :
+    https://github.com/hzeller/rpi-rgb-led-matrix/blob/master/lib/framebuffer.cc
+    """
     pins = [digitalio.DigitalInOut(p) for p in RGB + (CLK, LAT, OE)]
     for pin in pins:
         pin.switch_to_output(False)
