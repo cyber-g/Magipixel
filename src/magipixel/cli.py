@@ -1,9 +1,10 @@
 """Commandes de magipixel."""
 import argparse
 import sys
+import time
 import traceback
 
-from . import ErreurMagipixel, image, liaison
+from . import ErreurMagipixel, image, installation, liaison
 
 
 class Analyseur(argparse.ArgumentParser):
@@ -49,6 +50,24 @@ def diaporama(options):
     print("Ton diaporama est lancé ! Il marche aussi sans l'ordinateur.")
 
 
+def installe(options):
+    port = options.port or liaison.trouve_port()
+    print("Je regarde ta carte...", flush=True)
+    puce_xmc = installation.verifie_carte(port)
+    print("Tout ce qui est sur la carte sera effacé.")
+    if input("Tape oui pour continuer : ").strip().lower() != "oui":
+        print("D'accord, je ne change rien.")
+        return
+    print("Je télécharge CircuitPython...", flush=True)
+    version, firmware = installation.telecharge(options.version)
+    print(f"J'installe CircuitPython {version}. Attends quelques minutes et ne "
+          "débranche rien.", flush=True)
+    installation.installe(port, firmware, puce_xmc)
+    time.sleep(8)  # la carte démarre
+    liaison.envoie(image.en_rgb565(image.ecrit("Bonjour !", "vert")), port)
+    print("Ta carte est prête ! Elle te dit bonjour sur l'écran.")
+
+
 def lit_options():
     communes = argparse.ArgumentParser(add_help=False)
     communes.add_argument("--port", help="port de la carte, par exemple COM3")
@@ -77,6 +96,11 @@ def lit_options():
     commande.add_argument("--duree", default="5",
                           help="secondes par image (5 par défaut)")
     commande.set_defaults(action=diaporama)
+    commande = commandes.add_parser("installe", parents=[communes],
+                                    help="prépare une carte neuve")
+    commande.add_argument("--version", help="version de CircuitPython, par exemple "
+                          f"{installation.VERSION_ESSAYEE} (la dernière par défaut)")
+    commande.set_defaults(action=installe)
     return analyseur.parse_args()
 
 
